@@ -13,6 +13,7 @@ namespace AWS_S3_Manager
         private const string BucketName = "pd411testbucket";
         private static readonly RegionEndpoint BucketRegion = RegionEndpoint.EUNorth1;
 
+        // ключі зараз порожні — для демо норм, але в реальному проєкті тягнув би з env або AWS credentials file
         private const string AccessKeyId = "";
         private const string SecretAccessKey = "";
 
@@ -22,6 +23,7 @@ namespace AWS_S3_Manager
         {
             InitializeComponent();
 
+            // один клієнт на весь час роботи вікна — він потокобезпечний, нема сенсу створювати новий для кожної операції
             var credentials = new BasicAWSCredentials(AccessKeyId, SecretAccessKey);
             _s3Client = new AmazonS3Client(credentials, BucketRegion);
 
@@ -35,10 +37,12 @@ namespace AWS_S3_Manager
 
         private async Task LoadFilesAsync()
         {
+            // блокую кнопки одразу, щоб юзер не міг натиснути двічі поки список ще грузиться
             SetButtonsEnabled(false);
 
             try
             {
+                // чищу перед кожним оновленням, інакше при повторному рефреші дублікати накопичуватимуться
                 FilesListBox.Items.Clear();
 
                 var request = new ListObjectsV2Request
@@ -50,6 +54,7 @@ namespace AWS_S3_Manager
 
                 foreach (var s3Object in response.S3Objects)
                 {
+                    // S3 може повернути порожній ключ якщо є "папка" без файлів — фільтрую щоб не смітити в списку
                     if (!string.IsNullOrWhiteSpace(s3Object.Key))
                     {
                         FilesListBox.Items.Add(s3Object.Key);
@@ -84,8 +89,10 @@ namespace AWS_S3_Manager
             try
             {
                 var filePath = openFileDialog.FileName;
+                // беру тільки ім'я файлу як ключ — не хочу зберігати весь локальний шлях у бакеті
                 var key = Path.GetFileName(filePath);
 
+                // стримую файл прямо в запит — не завантажую весь вміст у RAM одразу
                 await using var fileStream = File.OpenRead(filePath);
 
                 var request = new PutObjectRequest
@@ -98,6 +105,7 @@ namespace AWS_S3_Manager
                 await _s3Client.PutObjectAsync(request);
 
                 MessageBox.Show("Файл успішно завантажено.", "S3", MessageBoxButton.OK, MessageBoxImage.Information);
+                // finally тут не потрібен — кнопки розблокує LoadFilesAsync у своєму finally
                 await LoadFilesAsync();
             }
             catch (Exception ex)
@@ -136,6 +144,7 @@ namespace AWS_S3_Manager
                 };
 
                 using var response = await _s3Client.GetObjectAsync(request);
+                // стримую відповідь прямо на диск; false — перезаписати файл, не дописувати в кінець
                 await response.WriteResponseStreamToFileAsync(saveDialog.FileName, false, CancellationToken.None);
 
                 MessageBox.Show("Файл успішно завантажено на комп'ютер.", "S3", MessageBoxButton.OK, MessageBoxImage.Information);
